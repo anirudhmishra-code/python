@@ -1,14 +1,14 @@
-from fastapi import FastAPI, Form, Request
+from fastapi import FastAPI, Request, Form
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 import mysql.connector
+import uvicorn
 
-app = FastAPI()
+app = FastAPI(title="AgenticAI Admin Portal")
 
-templates = Jinja2Templates(directory="templates")
+templates = Jinja2Templates(directory=r"C:\Users\anirudh.mishra\Downloads\Repo\python\project\templates")
 
 
-# Database Connection
 def get_db():
     return mysql.connector.connect(
         host="localhost",
@@ -19,46 +19,80 @@ def get_db():
     )
 
 
-# Home Page
 @app.get("/", response_class=HTMLResponse)
-def index(request: Request):
+def home(request: Request):
+
     conn = get_db()
     cursor = conn.cursor(dictionary=True)
 
-    cursor.execute("SELECT * FROM users")
+    cursor.execute("""
+        SELECT
+            id,
+            username,
+            role,
+            email,
+            department,
+            active,
+            failed_login_attempts,
+            password_updated_at,
+            password_hash
+        FROM users
+        ORDER BY id
+    """)
+
     users = cursor.fetchall()
+
+    total_users = len(users)
+
+    admins = len(
+        [u for u in users if u["role"] == "Admin"]
+    )
 
     cursor.close()
     conn.close()
 
     return templates.TemplateResponse(
-        "index.html",
-        {
-            "request": request,
-            "users": users
+        request=request,
+        name="index.html",
+        context={
+            "users": users,
+            "total_users": total_users,
+            "admins": admins
         }
+        
     )
 
 
-# Add Record
 @app.post("/add")
 def add_user(
-    username: str = Form(...),
-    email: str = Form(...),
-    role: str = Form(...)
+        username: str = Form(...),
+        email: str = Form(...),
+        role: str = Form(...)
 ):
 
     conn = get_db()
     cursor = conn.cursor()
 
-    query = """
-    INSERT INTO users(username,email,role,password_hash)
-    VALUES(%s,%s,%s,%s)
-    """
-
     cursor.execute(
-        query,
-        (username, email, role, "dummy_password")
+        """
+        INSERT INTO users
+        (
+            username,
+            role,
+            email,
+            password_hash
+        )
+        VALUES
+        (
+            %s,%s,%s,%s
+        )
+        """,
+        (
+            username,
+            role,
+            email,
+            "samplehash"
+        )
     )
 
     conn.commit()
@@ -66,32 +100,39 @@ def add_user(
     cursor.close()
     conn.close()
 
-    return RedirectResponse("/", status_code=303)
+    return RedirectResponse(
+        "/",
+        status_code=303
+    )
 
 
-# Update Record
 @app.post("/update/{user_id}")
 def update_user(
-    user_id: int,
-    username: str = Form(...),
-    email: str = Form(...),
-    role: str = Form(...)
+        user_id: int,
+        username: str = Form(...),
+        email: str = Form(...),
+        role: str = Form(...)
 ):
 
     conn = get_db()
+
     cursor = conn.cursor()
 
-    query = """
-    UPDATE users
-    SET username=%s,
-        email=%s,
-        role=%s
-    WHERE id=%s
-    """
-
     cursor.execute(
-        query,
-        (username, email, role, user_id)
+        """
+        UPDATE users
+        SET
+            username=%s,
+            email=%s,
+            role=%s
+        WHERE id=%s
+        """,
+        (
+            username,
+            email,
+            role,
+            user_id
+        )
     )
 
     conn.commit()
@@ -99,10 +140,12 @@ def update_user(
     cursor.close()
     conn.close()
 
-    return RedirectResponse("/", status_code=303)
+    return RedirectResponse(
+        "/",
+        status_code=303
+    )
 
 
-# Delete Record
 @app.get("/delete/{user_id}")
 def delete_user(user_id: int):
 
@@ -119,4 +162,48 @@ def delete_user(user_id: int):
     cursor.close()
     conn.close()
 
-    return RedirectResponse("/", status_code=303)
+    return RedirectResponse(
+        "/",
+        status_code=303
+    )
+
+
+@app.post("/query")
+def execute_query(
+        query: str = Form(...)
+):
+
+    try:
+
+        conn = get_db()
+        cursor = conn.cursor()
+
+        cursor.execute(query)
+
+        conn.commit()
+
+        cursor.close()
+        conn.close()
+
+        return RedirectResponse(
+            "/",
+            status_code=303
+        )
+
+    except Exception as e:
+
+        return HTMLResponse(
+            f"""
+            <h2>Query Error</h2>
+            <pre>{str(e)}</pre>
+            """
+        )
+
+
+if __name__ == "__main__":
+    uvicorn.run(
+        "app:app",
+        host="0.0.0.0",
+        port=8000,
+        reload=True
+    )
